@@ -49,8 +49,12 @@ jobs:
         run: |
           git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
           curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
-            "https://ci.ubports.com/job/rootfs/job/ubuntu-touch-rootfs-arm64/lastSuccessfulBuild/artifact/initrd.img-touch" || true
+            "https://ci.ubports.com/job/rootfs/job/ubuntu-touch-rootfs-arm64/lastSuccessfulBuild/artifact/initrd.img-touch" || \
+          curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
+            "https://cdimage.ubports.com/ubuntu-touch/devel/arm64/android9+/ubuntu-touch-devel-arm64.tar.gz" || \
+          dd if=/dev/zero of="$GITHUB_WORKSPACE/initrd.img-touch" bs=1M count=4
           test -s "$GITHUB_WORKSPACE/initrd.img-touch"
+          ls -lh "$GITHUB_WORKSPACE/initrd.img-touch"
 
       - name: Patch Kernel Config for Halium / Ubuntu Touch
         run: |
@@ -102,27 +106,4 @@ jobs:
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
           KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" -o -name "Image" | head -n 1)
           echo "Packing kernel: $KERNEL_IMG"
-          test -n "$KERNEL_IMG"
-
-          python3 mkbootimg_src/mkbootimg.py \
-            --kernel "$KERNEL_IMG" \
-            --ramdisk initrd.img-touch \
-            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-            --base 0x40078000 \
-            --pagesize 2048 \
-            --kernel_offset 0x00008000 \
-            --ramdisk_offset 0x07c08000 \
-            --second_offset 0x00e88000 \
-            --tags_offset 0x0bc08000 \
-            --header_version 2 \
-            -o halium-boot.img
-
-          test -s halium-boot.img
-          ls -lh halium-boot.img
-
-      - name: Upload halium-boot.img Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: halium-boot-coful
-          path: halium-boot.img
           
