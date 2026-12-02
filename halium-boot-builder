@@ -1,0 +1,108 @@
+name: Build Halium Boot Image (coful)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+env:
+  # Kernel repo for Moto G31 (coful / mt6768)
+  KERNEL_REPO: https://github.com
+  KERNEL_BRANCH: MMI-S3RW32.138-29-16
+  DEFCONFIG: coful_defconfig
+  # Halium version (11 or 12 depending on your GSI)
+  HALIUM_VERSION: halium-11.0
+
+jobs:
+  build-halium-boot:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git \
+            libssl-dev libncurses5-dev lzop python3 python3-pip wget zip \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler abootimg
+
+      - name: Clone Kernel Source
+        run: |
+          git clone --depth=1 -b $KERNEL_BRANCH $KERNEL_REPO kernel || \
+          git clone --depth=1 $KERNEL_REPO kernel
+
+      - name: Download Clang Toolchain
+        run: |
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          rm clang.tar.gz
+
+      - name: Download Halium Config Checker & Ramdisk
+        run: |
+          git clone --depth=1 https://github.com halium-boot
+          wget -q https://ubports.com -O initrd.img-touch || \
+          wget -q https://github.com -O initrd.img-touch
+
+      - name: Patch Kernel Config for Halium / Ubuntu Touch
+        run: |
+          cd kernel
+          # Auto-detect coful defconfig if exact name differs
+          CONFIG_FILE=$(find arch/arm64/configs -name "*coful*" -o -name "*mt6768*" | head -n 1 | xargs basename)
+          echo "Using defconfig: $CONFIG_FILE"
+          make O=out ARCH=arm64 $CONFIG_FILE
+
+          # Apply Halium kernel flags automatically
+          ../halium-boot/check-kernel-config out/.config -w || true
+          ../halium-boot/check-kernel-config out/.config -w || true
+
+          # Ensure AppArmor, Namespaces, and Cgroups are forced ON
+          ./scripts/config --file out/.config \
+            -e SECURITY_APPARMOR \
+            -e DEFAULT_SECURITY_APPARMOR \
+            -e NAMESPACES \
+            -e UTS_NS \
+            -e IPC_NS \
+            -e USER_NS \
+            -e PID_NS \
+            -e NET_NS \
+            -e CGROUPS \
+            -e SYSVIPC \
+            -d ANDROID_PARANOID_NETWORK
+
+          make O=out ARCH=arm64 olddefconfig
+
+      - name: Compile Kernel
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc) O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Pack halium-boot.img
+        run: |
+          git clone --depth=1 https://googlesource.com
+          KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" | head -n 1)
+          echo "Packing kernel: $KERNEL_IMG"
+
+          python3 mkbootimg/mkbootimg.py \
+            --kernel "$KERNEL_IMG" \
+            --ramdisk initrd.img-touch \
+            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
+            --base 0x40078000 \
+            --pagesize 2048 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x07c08000 \
+            --second_offset 0x00e88000 \
+            --tags_offset 0x0bc08000 \
+            --header_version 2 \
+            -o halium-boot.img
+
+      - name: Upload halium-boot.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: halium-boot-coful
+          path: halium-boot.img
