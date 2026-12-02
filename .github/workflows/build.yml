@@ -37,6 +37,10 @@ jobs:
           git clone --depth=1 -b master-kernel-build-2022 \
             https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
             "$GITHUB_WORKSPACE/clang-repo"
-          CLANG_BIN=$(find "$GITHUB_WORKSPACE/clang-repo" -name "clang" -type f -executable | head -n 1)
-          CLANG_DIR=$(dirname "$(
+          CLANG_BIN=$(find "$GITHUB_WORKSPACE/clang-repo" -path "*/bin/clang" -type f -executable | head -n 1)
+          test -n "$CLANG_BIN"
+          CLANG_BIN_DIR=$(dirname "$CLANG_BIN")
+          CLANG_DIR=$(cd "$CLANG_BIN_DIR/.." && pwd)
+          echo "Using Clang at: $CLANG_DIR"
+          ln -s "$CLANG_DIR" "$GITHUB
           
