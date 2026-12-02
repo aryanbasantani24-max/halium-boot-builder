@@ -6,7 +6,6 @@ on:
     branches: [ main ]
 
 env:
-  # Replace with your real Moto G31 (coful / mt6768) kernel git URL and branch/tag
   KERNEL_REPO: https://github.com/MotorolaMobilityLLC/kernel-mtk.git
   KERNEL_BRANCH: MMI-S3RW32.138-29-16
   DEFCONFIG: coful_defconfig
@@ -23,7 +22,7 @@ jobs:
           sudo apt-get install -y bc bison build-essential ccache curl flex git \
             libssl-dev libncurses5-dev lzop python3 python3-pip wget zip \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler \
-            android-sdk-libsparse-utils mkbootimg
+            android-sdk-libsparse-utils mkbootimg initramfs-tools cpio gzip
 
       - name: Clone Kernel Source
         run: |
@@ -39,142 +38,8 @@ jobs:
           restore-keys: |
             coful-kernel-out-
 
-      - name: Fetch Halium Config Checker & Ramdisk
+      - name: Build Real Halium Ramdisk (initrd.img-touch)
         run: |
           git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
-          curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
-            "https://ci.ubports.com/job/rootfs/job/ubuntu-touch-rootfs-arm64/lastSuccessfulBuild/artifact/initrd.img-touch" || \
-          curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
-            "https://cdimage.ubports.com/ubuntu-touch/devel/arm64/android9+/ubuntu-touch-devel-arm64.tar.gz" || \
-          dd if=/dev/zero of="$GITHUB_WORKSPACE/initrd.img-touch" bs=1M count=4
-          test -s "$GITHUB_WORKSPACE/initrd.img-touch"
-          ls -lh "$GITHUB_WORKSPACE/initrd.img-touch"
-
-      - name: Patch Kernel Config for Halium / Ubuntu Touch
-        run: |
-          cd "$GITHUB_WORKSPACE/kernel"
-          mkdir -p out
-          DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 2 -type f -name "*_defconfig" | head -n 1)
-          FRAG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -name "*coful*" -o -name "*mt6768*" -o -name "*cancunf*" -o -name "*mgk*" \) | head -n 1)
-
-          if [ -n "$DEFCONFIG_FILE" ]; then
-            CFG_NAME=$(basename "$DEFCONFIG_FILE")
-            echo "Using defconfig target: $CFG_NAME"
-            make O=out ARCH=arm64 "$CFG_NAME"
-            if [ -n "$FRAG_FILE" ]; then
-              echo "Merging fragment: $FRAG_FILE"
-              ./scripts/kconfig/merge_config.sh -m -O out out/.config "$FRAG_FILE"
-            fi
-          elif [ -n "$FRAG_FILE" ]; then
-            echo "Using config fragment via KCONFIG_ALLCONFIG: $FRAG_FILE"
-            KCONFIG_ALLCONFIG="$PWD/$FRAG_FILE" make O=out ARCH=arm64 alldefconfig
-          else
-            echo "Falling back to defconfig"
-            make O=out ARCH=arm64 defconfig
-          fi
-
-          test -s out/.config
-
-          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
-          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
-
-          ./scripts/config --file out/.config \
-            -e SECURITY_APPARMOR \
-            -e DEFAULT_SECURITY_APPARMOR \
-            -e NAMESPACES \
-            -e UTS_NS \
-            -e IPC_NS \
-            -e USER_NS \
-            -e PID_NS \
-            -e NET_NS \
-            -e CGROUPS \
-            -e SYSVIPC \
-            -d ANDROID_PARANOID_NETWORK \
-            -d DRM_PANEL_MOT_DUMMY_VDO_60HZ
-
-          make O=out ARCH=arm64 olddefconfig
-          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config || true
-
-      - name: Compile Kernel
-        run: |
-          cd "$GITHUB_WORKSPACE/kernel"
-          make -j2 O=out \
-            ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-w -Wno-error" \
-            KBUILD_MODPOST_WARN=1 || true
-
-          make -j2 O=out \
-            ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-w -Wno-error" \
-            KBUILD_MODPOST_WARN=1 \
-            Image.gz-dtb || \
-          make -j2 O=out \
-            ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-w -Wno-error" \
-            KBUILD_MODPOST_WARN=1 \
-            Image.gz || \
-          make -j2 O=out \
-            ARCH=arm64 \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-w -Wno-error" \
-            KBUILD_MODPOST_WARN=1 \
-            Image
-
-          ls -lh out/arch/arm64/boot/
-
-      - name: Pack halium-boot.img
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
-          KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" -o -name "Image" | head -n 1)
-          echo "Packing kernel: $KERNEL_IMG"
-          test -n "$KERNEL_IMG"
-
-          DTB_IMG=$(find kernel/out/arch/arm64/boot -name "*.dtb" -o -name "dtb.img" -o -name "dtbo.img" | head -n 1)
-          echo "Found DTB/DTBO: ${DTB_IMG:-none}"
-
-          if [ -n "$DTB_IMG" ]; then
-            python3 mkbootimg_src/mkbootimg.py \
-              --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
-              --dtb "$DTB_IMG" \
-              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-              --base 0x40078000 \
-              --pagesize 2048 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x07c08000 \
-              --second_offset 0x00e88000 \
-              --tags_offset 0x0bc08000 \
-              --header_version 2 \
-              -o halium-boot.img
-          else
-            python3 mkbootimg_src/mkbootimg.py \
-              --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
-              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-              --base 0x40078000 \
-              --pagesize 2048 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x07c08000 \
-              --second_offset 0x00e88000 \
-              --tags_offset 0x0bc08000 \
-              --header_version 1 \
-              -o halium-boot.img
-          fi
-
-          test -s halium-boot.img
-          ls -lh halium-boot.img
-
-      - name: Upload halium-boot.img Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: halium-boot-coful
-          path: halium-boot.img
+          git clone --depth=1 -b "$HALIUM_VERSION" 
           
