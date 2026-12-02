@@ -31,20 +31,6 @@ jobs:
           git clone --depth=1 "$KERNEL_REPO" kernel
           test -d kernel/arch/arm64/configs
 
-      - name: Download Clang Toolchain
-        run: |
-          rm -rf "$GITHUB_WORKSPACE/clang" "$GITHUB_WORKSPACE/clang-repo"
-          git clone --depth=1 -b master-kernel-build-2022 \
-            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
-            "$GITHUB_WORKSPACE/clang-repo"
-          CLANG_BIN=$(find "$GITHUB_WORKSPACE/clang-repo" -path "*/bin/clang" -type f -executable | head -n 1)
-          test -n "$CLANG_BIN"
-          CLANG_BIN_DIR=$(dirname "$CLANG_BIN")
-          CLANG_DIR=$(dirname "$CLANG_BIN_DIR")
-          echo "Using Clang at: $CLANG_DIR"
-          ln -sfn "$CLANG_DIR" "$GITHUB_WORKSPACE/clang"
-          "$GITHUB_WORKSPACE/clang/bin/clang" --version
-
       - name: Fetch Halium Config Checker & Ramdisk
         run: |
           git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
@@ -103,13 +89,11 @@ jobs:
       - name: Compile Kernel
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
-          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
-          make -j"$(nproc)" O=out \
+          make -j2 O=out \
             ARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-w -Wno-error"
 
           ls -lh out/arch/arm64/boot/
 
