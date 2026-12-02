@@ -40,7 +40,89 @@ jobs:
           CLANG_BIN=$(find "$GITHUB_WORKSPACE/clang-repo" -path "*/bin/clang" -type f -executable | head -n 1)
           test -n "$CLANG_BIN"
           CLANG_BIN_DIR=$(dirname "$CLANG_BIN")
-          CLANG_DIR=$(cd "$CLANG_BIN_DIR/.." && pwd)
+          CLANG_DIR=$(dirname "$CLANG_BIN_DIR")
           echo "Using Clang at: $CLANG_DIR"
-          ln -s "$CLANG_DIR" "$GITHUB
+          ln -sfn "$CLANG_DIR" "$GITHUB_WORKSPACE/clang"
+          "$GITHUB_WORKSPACE/clang/bin/clang" --version
+
+      - name: Fetch Halium Config Checker & Ramdisk
+        run: |
+          git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
+          curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
+            "https://ci.ubports.com/job/rootfs/job/ubuntu-touch-rootfs-arm64/lastSuccessfulBuild/artifact/initrd.img-touch" || true
+          test -s "$GITHUB_WORKSPACE/initrd.img-touch"
+
+      - name: Patch Kernel Config for Halium / Ubuntu Touch
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel"
+          if [ -f "arch/arm64/configs/$DEFCONFIG" ]; then
+            CONFIG_FILE="$DEFCONFIG"
+          else
+            CONFIG_FILE=$(find arch/arm64/configs -name "*coful*" -o -name "*mt6768*" | head -n 1 | xargs basename)
+          fi
+          echo "Using defconfig: $CONFIG_FILE"
+          test -n "$CONFIG_FILE"
+          make O=out ARCH=arm64 "$CONFIG_FILE"
+
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
+
+          ./scripts/config --file out/.config \
+            -e SECURITY_APPARMOR \
+            -e DEFAULT_SECURITY_APPARMOR \
+            -e NAMESPACES \
+            -e UTS_NS \
+            -e IPC_NS \
+            -e USER_NS \
+            -e PID_NS \
+            -e NET_NS \
+            -e CGROUPS \
+            -e SYSVIPC \
+            -d ANDROID_PARANOID_NETWORK
+
+          make O=out ARCH=arm64 olddefconfig
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config || true
+
+      - name: Compile Kernel
+        run: |
+          cd "$GITHUB_WORKSPACE/kernel"
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j"$(nproc)" O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+          ls -lh out/arch/arm64/boot/
+
+      - name: Pack halium-boot.img
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
+          KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" -o -name "Image" | head -n 1)
+          echo "Packing kernel: $KERNEL_IMG"
+          test -n "$KERNEL_IMG"
+
+          python3 mkbootimg_src/mkbootimg.py \
+            --kernel "$KERNEL_IMG" \
+            --ramdisk initrd.img-touch \
+            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
+            --base 0x40078000 \
+            --pagesize 2048 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x07c08000 \
+            --second_offset 0x00e88000 \
+            --tags_offset 0x0bc08000 \
+            --header_version 2 \
+            -o halium-boot.img
+
+          test -s halium-boot.img
+          ls -lh halium-boot.img
+
+      - name: Upload halium-boot.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: halium-boot-coful
+          path: halium-boot.img
           
