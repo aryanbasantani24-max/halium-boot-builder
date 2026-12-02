@@ -59,21 +59,27 @@ jobs:
       - name: Patch Kernel Config for Halium / Ubuntu Touch
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
-          ls -la arch/arm64/configs | head -n 30
-          if [ -f "arch/arm64/configs/$DEFCONFIG" ]; then
-            CONFIG_FILE="$DEFCONFIG"
-          else
-            MATCHED_PATH=$(find arch/arm64/configs -maxdepth 2 -type f \( -name "*coful*" -o -name "*mt6768*" -o -name "*moto*" \) | head -n 1)
-            if [ -n "$MATCHED_PATH" ]; then
-              CONFIG_FILE=$(basename "$MATCHED_PATH")
-            else
-              FIRST_CFG=$(find arch/arm64/configs -maxdepth 1 -name "*_defconfig" -type f | head -n 1)
-              CONFIG_FILE=$(basename "$FIRST_CFG")
+          mkdir -p out
+          DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 2 -type f -name "*_defconfig" | head -n 1)
+          FRAG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -name "*coful*" -o -name "*mt6768*" -o -name "*cancunf*" -o -name "*mgk*" \) | head -n 1)
+
+          if [ -n "$DEFCONFIG_FILE" ]; then
+            CFG_NAME=$(basename "$DEFCONFIG_FILE")
+            echo "Using defconfig target: $CFG_NAME"
+            make O=out ARCH=arm64 "$CFG_NAME"
+            if [ -n "$FRAG_FILE" ]; then
+              echo "Merging fragment: $FRAG_FILE"
+              ./scripts/kconfig/merge_config.sh -m -O out out/.config "$FRAG_FILE"
             fi
+          elif [ -n "$FRAG_FILE" ]; then
+            echo "Using config fragment via KCONFIG_ALLCONFIG: $FRAG_FILE"
+            KCONFIG_ALLCONFIG="$PWD/$FRAG_FILE" make O=out ARCH=arm64 alldefconfig
+          else
+            echo "Falling back to defconfig"
+            make O=out ARCH=arm64 defconfig
           fi
-          echo "Using defconfig: $CONFIG_FILE"
-          test -n "$CONFIG_FILE"
-          make O=out ARCH=arm64 "$CONFIG_FILE"
+
+          test -s out/.config
 
           "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
           "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
