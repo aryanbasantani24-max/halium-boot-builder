@@ -59,10 +59,17 @@ jobs:
       - name: Patch Kernel Config for Halium / Ubuntu Touch
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
+          ls -la arch/arm64/configs | head -n 30
           if [ -f "arch/arm64/configs/$DEFCONFIG" ]; then
             CONFIG_FILE="$DEFCONFIG"
           else
-            CONFIG_FILE=$(find arch/arm64/configs -name "*coful*" -o -name "*mt6768*" | head -n 1 | xargs basename)
+            MATCHED_PATH=$(find arch/arm64/configs -maxdepth 2 -type f \( -name "*coful*" -o -name "*mt6768*" -o -name "*moto*" \) | head -n 1)
+            if [ -n "$MATCHED_PATH" ]; then
+              CONFIG_FILE=$(basename "$MATCHED_PATH")
+            else
+              FIRST_CFG=$(find arch/arm64/configs -maxdepth 1 -name "*_defconfig" -type f | head -n 1)
+              CONFIG_FILE=$(basename "$FIRST_CFG")
+            fi
           fi
           echo "Using defconfig: $CONFIG_FILE"
           test -n "$CONFIG_FILE"
@@ -106,4 +113,27 @@ jobs:
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
           KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" -o -name "Image" | head -n 1)
           echo "Packing kernel: $KERNEL_IMG"
+          test -n "$KERNEL_IMG"
+
+          python3 mkbootimg_src/mkbootimg.py \
+            --kernel "$KERNEL_IMG" \
+            --ramdisk initrd.img-touch \
+            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
+            --base 0x40078000 \
+            --pagesize 2048 \
+            --kernel_offset 0x00008000 \
+            --ramdisk_offset 0x07c08000 \
+            --second_offset 0x00e88000 \
+            --tags_offset 0x0bc08000 \
+            --header_version 2 \
+            -o halium-boot.img
+
+          test -s halium-boot.img
+          ls -lh halium-boot.img
+
+      - name: Upload halium-boot.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: halium-boot-coful
+          path: halium-boot.img
           
