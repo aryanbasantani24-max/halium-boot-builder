@@ -31,6 +31,14 @@ jobs:
           git clone --depth=1 "$KERNEL_REPO" kernel
           test -d kernel/arch/arm64/configs
 
+      - name: Restore Kernel Build Cache
+        uses: actions/cache@v4
+        with:
+          path: kernel/out
+          key: coful-kernel-out-${{ env.KERNEL_BRANCH }}
+          restore-keys: |
+            coful-kernel-out-
+
       - name: Fetch Halium Config Checker & Ramdisk
         run: |
           git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
@@ -129,18 +137,37 @@ jobs:
           echo "Packing kernel: $KERNEL_IMG"
           test -n "$KERNEL_IMG"
 
-          python3 mkbootimg_src/mkbootimg.py \
-            --kernel "$KERNEL_IMG" \
-            --ramdisk initrd.img-touch \
-            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-            --base 0x40078000 \
-            --pagesize 2048 \
-            --kernel_offset 0x00008000 \
-            --ramdisk_offset 0x07c08000 \
-            --second_offset 0x00e88000 \
-            --tags_offset 0x0bc08000 \
-            --header_version 2 \
-            -o halium-boot.img
+          DTB_IMG=$(find kernel/out/arch/arm64/boot -name "*.dtb" -o -name "dtb.img" -o -name "dtbo.img" | head -n 1)
+          echo "Found DTB/DTBO: ${DTB_IMG:-none}"
+
+          if [ -n "$DTB_IMG" ]; then
+            python3 mkbootimg_src/mkbootimg.py \
+              --kernel "$KERNEL_IMG" \
+              --ramdisk initrd.img-touch \
+              --dtb "$DTB_IMG" \
+              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
+              --base 0x40078000 \
+              --pagesize 2048 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x07c08000 \
+              --second_offset 0x00e88000 \
+              --tags_offset 0x0bc08000 \
+              --header_version 2 \
+              -o halium-boot.img
+          else
+            python3 mkbootimg_src/mkbootimg.py \
+              --kernel "$KERNEL_IMG" \
+              --ramdisk initrd.img-touch \
+              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
+              --base 0x40078000 \
+              --pagesize 2048 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x07c08000 \
+              --second_offset 0x00e88000 \
+              --tags_offset 0x0bc08000 \
+              --header_version 1 \
+              -o halium-boot.img
+          fi
 
           test -s halium-boot.img
           ls -lh halium-boot.img
