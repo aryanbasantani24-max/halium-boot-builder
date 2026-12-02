@@ -6,11 +6,10 @@ on:
     branches: [ main ]
 
 env:
-  # Kernel repo for Moto G31 (coful / mt6768)
-  KERNEL_REPO: https://github.com
+  # Replace with your real Moto G31 (coful / mt6768) kernel git URL and branch/tag
+  KERNEL_REPO: https://github.com/MotorolaMobilityLLC/kernel-mtk.git
   KERNEL_BRANCH: MMI-S3RW32.138-29-16
   DEFCONFIG: coful_defconfig
-  # Halium version (11 or 12 depending on your GSI)
   HALIUM_VERSION: halium-11.0
 
 jobs:
@@ -23,39 +22,47 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git \
             libssl-dev libncurses5-dev lzop python3 python3-pip wget zip \
-            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler abootimg
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler \
+            android-sdk-libsparse-utils mkbootimg
 
       - name: Clone Kernel Source
         run: |
-          git clone --depth=1 -b $KERNEL_BRANCH $KERNEL_REPO kernel || \
-          git clone --depth=1 $KERNEL_REPO kernel
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel || \
+          git clone --depth=1 "$KERNEL_REPO" kernel
+          test -d kernel/arch/arm64/configs
 
       - name: Download Clang Toolchain
         run: |
-          mkdir -p clang
-          wget -q https://googlesource.com -O clang.tar.gz
-          tar -xzf clang.tar.gz -C clang
-          rm clang.tar.gz
+          mkdir -p "$GITHUB_WORKSPACE/clang"
+          # Example using AOSP prebuilt Clang (adjust branch/revision as needed for your kernel)
+          git clone --depth=1 -b master-kernel-build-2022 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/clang-r450784d \
+            "$GITHUB_WORKSPACE/clang"
+          test -x "$GITHUB_WORKSPACE/clang/bin/clang"
 
-      - name: Download Halium Config Checker & Ramdisk
+      - name: Fetch Halium Config Checker & Ramdisk
         run: |
-          git clone --depth=1 https://github.com halium-boot
-          wget -q https://ubports.com -O initrd.img-touch || \
-          wget -q https://github.com -O initrd.img-touch
+          git clone --depth=1 https://github.com/halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot"
+          # Fetch UBports initrd-touch for your target release/arch (verify exact URL/asset)
+          curl -fSL -o "$GITHUB_WORKSPACE/initrd.img-touch" \
+            "https://ci.ubports.com/job/rootfs/job/ubuntu-touch-rootfs-arm64/lastSuccessfulBuild/artifact/initrd.img-touch" || true
+          test -s "$GITHUB_WORKSPACE/initrd.img-touch"
 
       - name: Patch Kernel Config for Halium / Ubuntu Touch
         run: |
-          cd kernel
-          # Auto-detect coful defconfig if exact name differs
-          CONFIG_FILE=$(find arch/arm64/configs -name "*coful*" -o -name "*mt6768*" | head -n 1 | xargs basename)
+          cd "$GITHUB_WORKSPACE/kernel"
+          if [ -f "arch/arm64/configs/$DEFCONFIG" ]; then
+            CONFIG_FILE="$DEFCONFIG"
+          else
+            CONFIG_FILE=$(find arch/arm64/configs -name "*coful*" -o -name "*mt6768*" | head -n 1 | xargs basename)
+          fi
           echo "Using defconfig: $CONFIG_FILE"
-          make O=out ARCH=arm64 $CONFIG_FILE
+          test -n "$CONFIG_FILE"
+          make O=out ARCH=arm64 "$CONFIG_FILE"
 
-          # Apply Halium kernel flags automatically
-          ../halium-boot/check-kernel-config out/.config -w || true
-          ../halium-boot/check-kernel-config out/.config -w || true
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config -w || true
 
-          # Ensure AppArmor, Namespaces, and Cgroups are forced ON
           ./scripts/config --file out/.config \
             -e SECURITY_APPARMOR \
             -e DEFAULT_SECURITY_APPARMOR \
@@ -70,39 +77,25 @@ jobs:
             -d ANDROID_PARANOID_NETWORK
 
           make O=out ARCH=arm64 olddefconfig
+          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config || true
 
       - name: Compile Kernel
         run: |
-          cd kernel
+          cd "$GITHUB_WORKSPACE/kernel"
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
-          make -j$(nproc) O=out \
+          make -j"$(nproc)" O=out \
             ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
+          ls -lh out/arch/arm64/boot/
+
       - name: Pack halium-boot.img
         run: |
-          git clone --depth=1 https://googlesource.com
-          KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" | head -n 1)
-          echo "Packing kernel: $KERNEL_IMG"
-
-          python3 mkbootimg/mkbootimg.py \
-            --kernel "$KERNEL_IMG" \
-            --ramdisk initrd.img-touch \
-            --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-            --base 0x40078000 \
-            --pagesize 2048 \
-            --kernel_offset 0x00008000 \
-            --ramdisk_offset 0x07c08000 \
-            --second_offset 0x00e88000 \
-            --tags_offset 0x0bc08000 \
-            --header_version 2 \
-            -o halium-boot.img
-
-      - name: Upload halium-boot.img Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: halium-boot-coful
-          path: halium-boot.img
+          cd "$GITHUB_WORKSPACE"
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
+          KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" -o -name "Image" | head -n 1)
+          echo "Packing kernel: $KERNEL_IMG
+          
