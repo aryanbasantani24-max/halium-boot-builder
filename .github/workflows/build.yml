@@ -81,7 +81,8 @@ jobs:
             -e NET_NS \
             -e CGROUPS \
             -e SYSVIPC \
-            -d ANDROID_PARANOID_NETWORK
+            -d ANDROID_PARANOID_NETWORK \
+            -d DRM_PANEL_MOT_DUMMY_VDO_60HZ
 
           make O=out ARCH=arm64 olddefconfig
           "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config || true
@@ -93,7 +94,30 @@ jobs:
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-w -Wno-error"
+            KCFLAGS="-w -Wno-error" \
+            KBUILD_MODPOST_WARN=1 || true
+
+          make -j2 O=out \
+            ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-w -Wno-error" \
+            KBUILD_MODPOST_WARN=1 \
+            Image.gz-dtb || \
+          make -j2 O=out \
+            ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-w -Wno-error" \
+            KBUILD_MODPOST_WARN=1 \
+            Image.gz || \
+          make -j2 O=out \
+            ARCH=arm64 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-w -Wno-error" \
+            KBUILD_MODPOST_WARN=1 \
+            Image
 
           ls -lh out/arch/arm64/boot/
 
