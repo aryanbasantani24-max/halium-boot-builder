@@ -68,6 +68,7 @@ jobs:
             -e SECURITY \
             -e SECURITY_SELINUX \
             -e SECURITY_SELINUX_DEVELOP \
+            -e ANDROID_VENDOR_OEM_DATA \
             -d SECURITY_SELINUX_NEVER_ENFORCE \
             -d DRM_PANEL_MOT_DUMMY_VDO_60HZ \
             -d MTK_GED \
@@ -79,10 +80,12 @@ jobs:
             -d TEEI \
             -d MTK_IMGSENSOR \
             -d IMGSENSOR \
-            -d CUSTOM_KERNEL_IMGSENSOR
+            -d CUSTOM_KERNEL_IMGSENSOR \
+            -d MTK_TASK_TURBO \
+            -d TASK_TURBO
 
           make O=out ARCH=arm64 olddefconfig
-          grep -i "IMGSENSOR" out/.config || true
+          grep -iE "TASK_TURBO|ANDROID_VENDOR_OEM_DATA" out/.config || true
 
       - name: Compile Kernel
         run: |
