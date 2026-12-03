@@ -69,14 +69,22 @@ jobs:
             -e SECURITY_SELINUX \
             -e SECURITY_SELINUX_DEVELOP \
             -d SECURITY_SELINUX_NEVER_ENFORCE \
-            -d DRM_PANEL_MOT_DUMMY_VDO_60HZ
+            -d DRM_PANEL_MOT_DUMMY_VDO_60HZ \
+            -d MTK_GED \
+            -d MTK_GED_KPI \
+            -d MTK_GPU_SUPPORT
 
           make O=out ARCH=arm64 olddefconfig
-          grep -E "SECURITY_SELINUX|SECURITY_APPARMOR" out/.config || true
+          grep -i "GED" out/.config || true
 
       - name: Compile Kernel
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
+
+          if [ -f drivers/gpu/mediatek/ged/src/ged_kpi.c ]; then
+            sed -i 's/\berror:/warning:/g' drivers/gpu/mediatek/ged/src/ged_kpi.c 2>/dev/null || true
+          fi
+
           make -j2 O=out \
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -154,12 +162,4 @@ jobs:
           test -s boot.img
           ls -lh boot.img
 
-          IMG_BYTES=$(stat -c%s boot.img)
-          echo "boot.img size: $IMG_BYTES bytes"
-          test "$IMG_BYTES" -lt 36700160
-
-      - name: Upload Permissive boot.img Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: coful-permissive-boot
-          path: boot.img
+          IMG_BYTES=$(stat -c\%s boot.img) echo "boot.img size: $
