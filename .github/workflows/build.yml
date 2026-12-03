@@ -75,7 +75,6 @@ jobs:
             -d MTK_GPU_SUPPORT
 
           make O=out ARCH=arm64 olddefconfig
-          grep -i "GED" out/.config || true
 
       - name: Compile Kernel
         run: |
@@ -85,21 +84,21 @@ jobs:
             sed -i 's/\berror:/warning:/g' drivers/gpu/mediatek/ged/src/ged_kpi.c 2>/dev/null || true
           fi
 
-          make -j2 O=out \
+          make -k -j2 O=out \
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-w -Wno-error" \
             KBUILD_MODPOST_WARN=1 \
             Image.gz-dtb || \
-          make -j2 O=out \
+          make -k -j2 O=out \
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-w -Wno-error" \
             KBUILD_MODPOST_WARN=1 \
             Image.gz || \
-          make -j2 O=out \
+          make -k -j2 O=out \
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
@@ -162,4 +161,12 @@ jobs:
           test -s boot.img
           ls -lh boot.img
 
-          IMG_BYTES=$(stat -c\%s boot.img) echo "boot.img size: $
+          IMG_BYTES=$(stat -c%s boot.img)
+          echo "boot.img size: $IMG_BYTES bytes"
+          test "$IMG_BYTES" -lt 36700160
+
+      - name: Upload Permissive boot.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coful-permissive-boot
+          path: boot.img
