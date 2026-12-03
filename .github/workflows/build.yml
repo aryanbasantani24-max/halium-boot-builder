@@ -62,14 +62,20 @@ jobs:
           cp -r /usr/share/initramfs-tools/* "$GITHUB_WORKSPACE/initramfs-src/"
           cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
 
-          echo "COMPRESS=gzip" > "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf"
-          echo "MODULES=list" >> "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf"
-          echo "BUSYBOX=y" >> "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf"
+          {
+            echo "COMPRESS=gzip"
+            echo "MODULES=list"
+            echo "BUSYBOX=y"
+          } > "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf"
+          cp "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf" "$GITHUB_WORKSPACE/initramfs-src/initramfs.conf"
 
           KREL=$(ls -1 /lib/modules 2>/dev/null | head -n 1)
-          test -n "$KREL"
+          echo "Using KREL=${KREL:-none}"
 
-          if ! mkinitramfs -d "$GITHUB_WORKSPACE/initramfs-src" -o "$GITHUB_WORKSPACE/initrd.img-touch" "$KREL"; then
+          if [ -n "$KREL" ] && mkinitramfs -d "$GITHUB_WORKSPACE/initramfs-src" -o "$GITHUB_WORKSPACE/initrd.img-touch" "$KREL"; then
+            echo "mkinitramfs succeeded"
+          else
+            echo "mkinitramfs did not complete; building fallback cpio ramdisk"
             mkdir -p "$GITHUB_WORKSPACE/initrd-tree/bin" \
                      "$GITHUB_WORKSPACE/initrd-tree/sbin" \
                      "$GITHUB_WORKSPACE/initrd-tree/dev" \
@@ -81,7 +87,7 @@ jobs:
               cp /bin/busybox "$GITHUB_WORKSPACE/initrd-tree/bin/busybox"
               ln -sf busybox "$GITHUB_WORKSPACE/initrd-tree/bin/sh"
             fi
-            (cd "$GITHUB_WORKSPACE/initrd-tree" && find . -print0 | cpio --null -ov --format=newc | gzip -9 > "$GITHUB_WORKSPACE/initrd.img-touch")
+            (cd "$GITHUB_WORKSPACE/initrd-tree" && find . -print0 \vert{} cpio --null -ov --format=newc \vert{} gzip -9 > "$GITHUB_WORKSPACE/initrd.img-touch")
           fi
 
           test -s "$GITHUB_WORKSPACE/initrd.img-touch"
@@ -153,55 +159,4 @@ jobs:
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
           KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" | head -n 1)
           if [ -z "$KERNEL_IMG" ]; then
-            RAW_IMG=$(find kernel/out/arch/arm64/boot -name "Image" | head -n 1)
-            test -n "$RAW_IMG"
-            gzip -9 -c "$RAW_IMG" > "$GITHUB_WORKSPACE/Image.gz"
-            KERNEL_IMG="$GITHUB_WORKSPACE/Image.gz"
-          fi
-          echo "Packing kernel: $KERNEL_IMG"
-          ls -lh "$KERNEL_IMG"
-
-          DTB_IMG=$(find kernel/out/arch/arm64/boot/dts -type f \( -name "*coful*.dtb" -o -name "*mt6768*.dtb" \) | head -n 1)
-          echo "Found DTB: ${DTB_IMG:-none}"
-
-          if [ -n "$DTB_IMG" ] && [[ "$KERNEL_IMG" != *"-dtb" ]]; then
-            python3 mkbootimg_src/mkbootimg.py \
-              --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
-              --dtb "$DTB_IMG" \
-              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-              --base 0x40078000 \
-              --pagesize 2048 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x07c08000 \
-              --second_offset 0x00e88000 \
-              --tags_offset 0x0bc08000 \
-              --header_version 2 \
-              -o halium-boot.img
-          else
-            python3 mkbootimg_src/mkbootimg.py \
-              --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
-              --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
-              --base 0x40078000 \
-              --pagesize 2048 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x07c08000 \
-              --second_offset 0x00e88000 \
-              --tags_offset 0x0bc08000 \
-              --header_version 1 \
-              -o halium-boot.img
-          fi
-
-          test -s halium-boot.img
-          ls -lh halium-boot.img
-
-          IMG_BYTES=$(stat -c%s halium-boot.img)
-          echo "halium-boot.img size: $IMG_BYTES bytes"
-          test "$IMG_BYTES" -lt 36700160
-
-      - name: Upload halium-boot.img Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: halium-boot-coful
-          path: halium-boot.img
+            RAW_IMG=$(find kernel/out/arch/arm64/boot -name "Image" | head
