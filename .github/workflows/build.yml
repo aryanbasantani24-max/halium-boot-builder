@@ -42,15 +42,27 @@ jobs:
           cd "$GITHUB_WORKSPACE/kernel"
           mkdir -p out
 
-          DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -iname "*coful*" -o -iname "*mt6768*" -o -iname "*moto*" \) | head -n 1)
-          if [ -z "$DEFCONFIG_FILE" ]; then
-            DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 2 -type f -name "*_defconfig" | head -n 1)
+          BASE_DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -type f \( -iname "*k510*defconfig*" -o -iname "*mt6768*defconfig*" -o -iname "*mgk_64*defconfig*" \) | head -n 1)
+          if [ -z "$BASE_DEFCONFIG" ]; then
+            BASE_DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -type f -name "*_defconfig" ! -name "gki_defconfig" | head -n 1)
+          fi
+          if [ -z "$BASE_DEFCONFIG" ]; then
+            BASE_DEFCONFIG="arch/arm64/configs/gki_defconfig"
           fi
 
-          test -n "$DEFCONFIG_FILE"
-          CFG_REL="${DEFCONFIG_FILE#arch/arm64/configs/}"
-          echo "Using kernel config: $CFG_REL"
-          make O=out ARCH=arm64 "$CFG_REL"
+          BASE_REL="${BASE_DEFCONFIG#arch/arm64/configs/}"
+          echo "Using base defconfig: $BASE_REL"
+          make O=out ARCH=arm64 "$BASE_REL"
+
+          EXT_CFG=$(find arch/arm64/configs -maxdepth 3 -type f \( -iname "*coful*" -o -iname "*mt6768*" -o -iname "*cancunf*" \) | head -n 1)
+          if [ -n "$EXT_CFG" ]; then
+            echo "Applying fragment/config: $EXT_CFG"
+            if [ -x ./scripts/kconfig/merge_config.sh ]; then
+              ./scripts/kconfig/merge_config.sh -m -O out out/.config "$EXT_CFG" || true
+            else
+              cp "$EXT_CFG" out/.config || true
+            fi
+          fi
 
           ./scripts/config --file out/.config \
             -e SECURITY \
@@ -94,7 +106,6 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
 
-          # Minimal empty gzipped cpio ramdisk for kernel boot testing
           mkdir -p empty-ramdisk
           (cd empty-ramdisk && printf '' | cpio -o -H newc | gzip -9 > "$GITHUB_WORKSPACE/ramdisk.cpio.gz")
 
