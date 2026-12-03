@@ -68,7 +68,8 @@ jobs:
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/mdadm" \
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/btrfs" \
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/xfs" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/udev"
+                "$GITHUB_WORKSPACE/initramfs-src/hooks/udev" \
+                "$GITHUB_WORKSPACE/initramfs-src/hooks/ntfs_3g"
 
           cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
 
@@ -114,8 +115,9 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
           mkdir -p out
+          ls -1 arch/arm64/configs | head -n 50
 
-          DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -name "*coful*" -o -name "*mt6768*" \) | head -n 1)
+          DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -iname "*coful*" -o -iname "*mt6768*" -o -iname "*moto*" \) | head -n 1)
           if [ -z "$DEFCONFIG_FILE" ]; then
             DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 2 -type f -name "*_defconfig" | head -n 1)
           fi
@@ -183,7 +185,7 @@ jobs:
           echo "Packing kernel: $KERNEL_IMG"
           ls -lh "$KERNEL_IMG"
 
-          DTB_IMG=$(find kernel/out/arch/arm64/boot/dts -type f \( -name "*coful*.dtb" -o -name "*mt6768*.dtb" \) | head -n 1)
+          DTB_IMG=$(find kernel/out/arch/arm64/boot/dts -type f \( -iname "*coful*.dtb" -o -iname "*mt6768*.dtb" \) | head -n 1)
           echo "Found DTB: ${DTB_IMG:-none}"
 
           if [ -n "$DTB_IMG" ] && [[ "$KERNEL_IMG" != *"-dtb" ]]; then
