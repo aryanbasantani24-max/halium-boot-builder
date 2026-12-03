@@ -67,7 +67,8 @@ jobs:
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/lvm2" \
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/mdadm" \
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/btrfs" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/xfs"
+                "$GITHUB_WORKSPACE/initramfs-src/hooks/xfs" \
+                "$GITHUB_WORKSPACE/initramfs-src/hooks/udev"
 
           cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
 
