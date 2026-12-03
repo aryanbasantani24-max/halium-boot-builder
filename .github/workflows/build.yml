@@ -1,4 +1,4 @@
-name: Build Halium Boot Image (coful)
+name: Build Permissive Kernel (coful)
 
 on:
   workflow_dispatch:
@@ -9,10 +9,9 @@ env:
   KERNEL_REPO: https://github.com/MotorolaMobilityLLC/kernel-mtk.git
   KERNEL_BRANCH: MMI-S3RW32.138-29-16
   DEFCONFIG: coful_defconfig
-  HALIUM_VERSION: halium-11.0
 
 jobs:
-  build-halium-boot:
+  build-permissive-kernel:
     runs-on: ubuntu-22.04
 
     steps:
@@ -22,7 +21,7 @@ jobs:
           sudo apt-get install -y bc bison build-essential ccache curl flex git \
             libssl-dev libncurses5-dev lzop python3 python3-pip wget zip \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler \
-            android-sdk-libsparse-utils mkbootimg initramfs-tools busybox-static cpio gzip
+            android-sdk-libsparse-utils mkbootimg cpio gzip file
 
       - name: Clone Kernel Source
         run: |
@@ -34,88 +33,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: kernel/out
-          key: coful-kernel-out-${{ env.KERNEL_BRANCH }}
+          key: coful-permissive-out-${{ env.KERNEL_BRANCH }}
           restore-keys: |
-            coful-kernel-out-
+            coful-permissive-out-
 
-      - name: Build Real Halium Ramdisk (initrd.img-touch)
-        run: |
-          export GIT_TERMINAL_PROMPT=0
-          export ARCH=arm64
-          export HALIUM_ARCH=arm64
-          rm -rf "$GITHUB_WORKSPACE/halium-boot" \
-                 "$GITHUB_WORKSPACE/initramfs-halium" \
-                 "$GITHUB_WORKSPACE/initramfs-src" \
-                 "$GITHUB_WORKSPACE/initrd-tree"
-
-          git clone --depth=1 https://github.com/Halium/halium-boot.git "$GITHUB_WORKSPACE/halium-boot" || true
-
-          if ! git clone --depth=1 -b "$HALIUM_VERSION" https://github.com/Halium/initramfs-tools-halium.git "$GITHUB_WORKSPACE/initramfs-halium"; then
-            git clone --depth=1 https://github.com/Halium/initramfs-tools-halium.git "$GITHUB_WORKSPACE/initramfs-halium"
-          fi
-
-          test -d "$GITHUB_WORKSPACE/initramfs-halium/scripts"
-
-          mkdir -p "$GITHUB_WORKSPACE/initramfs-src/conf" \
-                   "$GITHUB_WORKSPACE/initramfs-src/hooks" \
-                   "$GITHUB_WORKSPACE/initramfs-src/scripts"
-
-          cp -r /usr/share/initramfs-tools/* "$GITHUB_WORKSPACE/initramfs-src/"
-          rm -f "$GITHUB_WORKSPACE/initramfs-src/hooks/crypt"* \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/iscsi" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/plymouth" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/lvm2" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/mdadm" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/btrfs" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/xfs" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/udev" \
-                "$GITHUB_WORKSPACE/initramfs-src/hooks/ntfs_3g"
-
-          cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
-
-          if [ -f "$GITHUB_WORKSPACE/initramfs-src/hooks/halium" ]; then
-            sed -i 's|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libcrypto\.so|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libcrypto.so \|\| true|' "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
-            sed -i 's|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libdl\.so|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libdl.so \|\| true|' "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
-          fi
-
-          {
-            echo "COMPRESS=gzip"
-            echo "MODULES=list"
-            echo "BUSYBOX=y"
-          } > "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf"
-          cp "$GITHUB_WORKSPACE/initramfs-src/conf/initramfs.conf" "$GITHUB_WORKSPACE/initramfs-src/initramfs.conf"
-
-          KREL=$(ls -1 /lib/modules 2>/dev/null | head -n 1)
-          echo "Using KREL=${KREL:-none}"
-
-          if [ -n "$KREL" ] && mkinitramfs -d "$GITHUB_WORKSPACE/initramfs-src" -o "$GITHUB_WORKSPACE/initrd.img-touch" "$KREL"; then
-            echo "mkinitramfs succeeded"
-          else
-            echo "mkinitramfs did not complete; building fallback cpio ramdisk"
-            mkdir -p "$GITHUB_WORKSPACE/initrd-tree/bin" \
-                     "$GITHUB_WORKSPACE/initrd-tree/sbin" \
-                     "$GITHUB_WORKSPACE/initrd-tree/dev" \
-                     "$GITHUB_WORKSPACE/initrd-tree/proc" \
-                     "$GITHUB_WORKSPACE/initrd-tree/sys" \
-                     "$GITHUB_WORKSPACE/initrd-tree/etc"
-            cp -rf "$GITHUB_WORKSPACE/initramfs-src"/* "$GITHUB_WORKSPACE/initrd-tree/" 2>/dev/null || true
-            if [ -f /bin/busybox ]; then
-              cp /bin/busybox "$GITHUB_WORKSPACE/initrd-tree/bin/busybox"
-              ln -sf busybox "$GITHUB_WORKSPACE/initrd-tree/bin/sh"
-            fi
-            (cd "$GITHUB_WORKSPACE/initrd-tree" && find . -print0 | cpio --null -ov --format=newc | gzip -9 > "$GITHUB_WORKSPACE/initrd.img-touch")
-          fi
-
-          test -s "$GITHUB_WORKSPACE/initrd.img-touch"
-          file "$GITHUB_WORKSPACE/initrd.img-touch"
-          ls -lh "$GITHUB_WORKSPACE/initrd.img-touch"
-          zcat "$GITHUB_WORKSPACE/initrd.img-touch" | cpio -t 2>/dev/null | head -n 40 || true
-
-      - name: Patch Kernel Config for Halium / Ubuntu Touch
+      - name: Configure Permissive Kernel
         run: |
           cd "$GITHUB_WORKSPACE/kernel"
           mkdir -p out
-          ls -1 arch/arm64/configs | head -n 50
 
           DEFCONFIG_FILE=$(find arch/arm64/configs -maxdepth 3 -type f \( -iname "*coful*" -o -iname "*mt6768*" -o -iname "*moto*" \) | head -n 1)
           if [ -z "$DEFCONFIG_FILE" ]; then
@@ -128,21 +53,14 @@ jobs:
           make O=out ARCH=arm64 "$CFG_REL"
 
           ./scripts/config --file out/.config \
-            -e SECURITY_APPARMOR \
-            -e DEFAULT_SECURITY_APPARMOR \
-            -e NAMESPACES \
-            -e UTS_NS \
-            -e IPC_NS \
-            -e USER_NS \
-            -e PID_NS \
-            -e NET_NS \
-            -e CGROUPS \
-            -e SYSVIPC \
-            -d ANDROID_PARANOID_NETWORK \
+            -e SECURITY \
+            -e SECURITY_SELINUX \
+            -e SECURITY_SELINUX_DEVELOP \
+            -d SECURITY_SELINUX_NEVER_ENFORCE \
             -d DRM_PANEL_MOT_DUMMY_VDO_60HZ
 
           make O=out ARCH=arm64 olddefconfig
-          "$GITHUB_WORKSPACE/halium-boot/check-kernel-config" out/.config || true
+          grep -E "SECURITY_SELINUX|SECURITY_APPARMOR" out/.config || true
 
       - name: Compile Kernel
         run: |
@@ -171,10 +89,15 @@ jobs:
 
           ls -lh out/arch/arm64/boot/
 
-      - name: Pack halium-boot.img
+      - name: Pack Permissive boot.img
         run: |
           cd "$GITHUB_WORKSPACE"
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg_src
+
+          # Minimal empty gzipped cpio ramdisk for kernel boot testing
+          mkdir -p empty-ramdisk
+          (cd empty-ramdisk && printf '' | cpio -o -H newc | gzip -9 > "$GITHUB_WORKSPACE/ramdisk.cpio.gz")
+
           KERNEL_IMG=$(find kernel/out/arch/arm64/boot -name "Image.gz-dtb" -o -name "Image.gz" | head -n 1)
           if [ -z "$KERNEL_IMG" ]; then
             RAW_IMG=$(find kernel/out/arch/arm64/boot -name "Image" | head -n 1)
@@ -191,7 +114,7 @@ jobs:
           if [ -n "$DTB_IMG" ] && [[ "$KERNEL_IMG" != *"-dtb" ]]; then
             python3 mkbootimg_src/mkbootimg.py \
               --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
+              --ramdisk ramdisk.cpio.gz \
               --dtb "$DTB_IMG" \
               --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
               --base 0x40078000 \
@@ -201,11 +124,11 @@ jobs:
               --second_offset 0x00e88000 \
               --tags_offset 0x0bc08000 \
               --header_version 2 \
-              -o halium-boot.img
+              -o boot.img
           else
             python3 mkbootimg_src/mkbootimg.py \
               --kernel "$KERNEL_IMG" \
-              --ramdisk initrd.img-touch \
+              --ramdisk ramdisk.cpio.gz \
               --cmdline "bootopt=64S3,32N2,64N2 buildvariant=user androidboot.selinux=permissive" \
               --base 0x40078000 \
               --pagesize 2048 \
@@ -214,18 +137,18 @@ jobs:
               --second_offset 0x00e88000 \
               --tags_offset 0x0bc08000 \
               --header_version 1 \
-              -o halium-boot.img
+              -o boot.img
           fi
 
-          test -s halium-boot.img
-          ls -lh halium-boot.img
+          test -s boot.img
+          ls -lh boot.img
 
-          IMG_BYTES=$(stat -c%s halium-boot.img)
-          echo "halium-boot.img size: $IMG_BYTES bytes"
+          IMG_BYTES=$(stat -c%s boot.img)
+          echo "boot.img size: $IMG_BYTES bytes"
           test "$IMG_BYTES" -lt 36700160
 
-      - name: Upload halium-boot.img Artifact
+      - name: Upload Permissive boot.img Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: halium-boot-coful
-          path: halium-boot.img
+          name: coful-permissive-boot
+          path: boot.img
