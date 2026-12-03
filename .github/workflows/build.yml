@@ -76,10 +76,13 @@ jobs:
             -d MTK_TEE_SUPPORT \
             -d MICROTRUST_TZ_DRIVER \
             -d MICROTRUST_TEE_SUPPORT \
-            -d TEEI
+            -d TEEI \
+            -d MTK_IMGSENSOR \
+            -d IMGSENSOR \
+            -d CUSTOM_KERNEL_IMGSENSOR
 
           make O=out ARCH=arm64 olddefconfig
-          grep -iE "TEEI|MICROTRUST" out/.config || true
+          grep -i "IMGSENSOR" out/.config || true
 
       - name: Compile Kernel
         run: |
