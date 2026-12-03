@@ -41,6 +41,8 @@ jobs:
       - name: Build Real Halium Ramdisk (initrd.img-touch)
         run: |
           export GIT_TERMINAL_PROMPT=0
+          export ARCH=arm64
+          export HALIUM_ARCH=arm64
           rm -rf "$GITHUB_WORKSPACE/halium-boot" \
                  "$GITHUB_WORKSPACE/initramfs-halium" \
                  "$GITHUB_WORKSPACE/initramfs-src" \
@@ -53,7 +55,6 @@ jobs:
           fi
 
           test -d "$GITHUB_WORKSPACE/initramfs-halium/scripts"
-          ls -la "$GITHUB_WORKSPACE/initramfs-halium"
 
           mkdir -p "$GITHUB_WORKSPACE/initramfs-src/conf" \
                    "$GITHUB_WORKSPACE/initramfs-src/hooks" \
@@ -69,6 +70,13 @@ jobs:
                 "$GITHUB_WORKSPACE/initramfs-src/hooks/xfs"
 
           cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
+
+          if [ -f "$GITHUB_WORKSPACE/initramfs-src/hooks/halium" ]; then
+            echo "=== hooks/halium ==="
+            nl -ba "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
+            echo "===================="
+            bash -x "$GITHUB_WORKSPACE/initramfs-src/hooks/halium" || true
+          fi
 
           {
             echo "COMPRESS=gzip"
