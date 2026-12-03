@@ -72,10 +72,8 @@ jobs:
           cp -rf "$GITHUB_WORKSPACE/initramfs-halium"/* "$GITHUB_WORKSPACE/initramfs-src/"
 
           if [ -f "$GITHUB_WORKSPACE/initramfs-src/hooks/halium" ]; then
-            echo "=== hooks/halium ==="
-            nl -ba "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
-            echo "===================="
-            bash -x "$GITHUB_WORKSPACE/initramfs-src/hooks/halium" || true
+            sed -i 's|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libcrypto\.so|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libcrypto.so \|\| true|' "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
+            sed -i 's|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libdl\.so|copy_exec /usr/lib/\$DEB_HOST_MULTIARCH/libdl.so \|\| true|' "$GITHUB_WORKSPACE/initramfs-src/hooks/halium"
           fi
 
           {
@@ -109,6 +107,7 @@ jobs:
           test -s "$GITHUB_WORKSPACE/initrd.img-touch"
           file "$GITHUB_WORKSPACE/initrd.img-touch"
           ls -lh "$GITHUB_WORKSPACE/initrd.img-touch"
+          zcat "$GITHUB_WORKSPACE/initrd.img-touch" | cpio -t 2>/dev/null | head -n 40 || true
 
       - name: Patch Kernel Config for Halium / Ubuntu Touch
         run: |
